@@ -338,6 +338,21 @@ private fun DropPulseApp(
                                 onUpdateCurrentPrice = { price -> viewModel.updateCurrentPriceManually(productId, price) },
                                 onToggleAnyDrop = { enabled -> viewModel.toggleAlertOnAnyDrop(productId, enabled) },
                                 onToggleTracking = { active -> viewModel.toggleTrackingActive(productId, active) },
+                                onToggleWatchedSize = { sizeLabel ->
+                                    product?.let { viewModel.toggleWatchedSize(it, sizeLabel) }
+                                },
+                                onAddCustomSize = { label, inStock ->
+                                    product?.let { viewModel.addCustomSize(it, label, inStock) }
+                                },
+                                onToggleAlertOnBackInStock = { enabled ->
+                                    viewModel.toggleAlertOnSizeBackInStock(productId, enabled)
+                                },
+                                onTogglePriceDropOnlyForSelectedSizes = { enabled ->
+                                    viewModel.togglePriceDropOnlyForSelectedSizes(productId, enabled)
+                                },
+                                onSimulateRestock = { sizeLabel ->
+                                    viewModel.simulateSizeRestock(productId, sizeLabel)
+                                },
                                 onCheckNow = { viewModel.checkProductNow(productId) },
                                 onTriggerManualAlert = { note -> viewModel.triggerManualAlert(productId, note) },
                                 onSimulateDrop = { drop -> viewModel.simulatePriceDrop(productId, drop) },
@@ -358,13 +373,16 @@ private fun DropPulseApp(
         AddProductSheet(
             isSubmitting = state.isAddingProduct,
             onDismiss = { showAddSheet = false },
-            onSubmit = { url, target, title, initialPrice, anyDrop ->
+            onSubmit = { url, target, title, initialPrice, selectedSizes, anyDrop, restockAlert, priceOnlySelectedSizes ->
                 viewModel.addProduct(
                     url = url,
                     targetPrice = target,
                     title = title,
                     initialPrice = initialPrice,
-                    alertOnAnyDrop = anyDrop
+                    selectedSizes = selectedSizes,
+                    alertOnAnyDrop = anyDrop,
+                    alertOnSizeBackInStock = restockAlert,
+                    alertPriceDropOnlyForSelectedSizes = priceOnlySelectedSizes
                 ) { createdId ->
                     showAddSheet = false
                     navController.navigate("product/$createdId")

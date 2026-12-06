@@ -98,11 +98,25 @@
           <label for="productTitle">Custom Title (optional)</label>
           <input id="productTitle" type="text" placeholder="Auto-scraped from page" />
         </div>
+        <div class="field">
+          <label for="watchSizesInput">Watch Sizes (comma-separated, optional)</label>
+          <input id="watchSizesInput" type="text" placeholder="e.g. M, L or UK 8" />
+        </div>
         <div class="form-footer">
-          <label class="checkbox-label">
-            <input id="alertOnAnyDrop" type="checkbox" checked />
-            <span>Alert on any price drop (in addition to hitting target threshold)</span>
-          </label>
+          <div class="checkbox-stack">
+            <label class="checkbox-label">
+              <input id="alertOnAnyDrop" type="checkbox" checked />
+              <span>Alert on any price drop (in addition to hitting target threshold)</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="alertOnSizeRestock" type="checkbox" checked />
+              <span>Ping immediately when a watched unavailable size comes back in stock</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="alertPriceOnlySelectedSizes" type="checkbox" />
+              <span>Only send price-drop alerts when my selected size(s) are in stock</span>
+            </label>
+          </div>
           <button type="submit" id="addSubmitBtn" class="btn btn-emerald">+ Add &amp; Scrape Listing</button>
         </div>
       </form>
@@ -113,7 +127,7 @@
         <div class="card-header">
           <div>
             <h2>Tracked Products</h2>
-            <p class="muted">Click any item to inspect its price history graph or fire manual alerts.</p>
+            <p class="muted">Click any item to inspect its price history graph, size availability, or fire manual alerts.</p>
           </div>
         </div>
         <div id="productsList" class="products-list"></div>
@@ -123,13 +137,38 @@
         <div class="card-header">
           <div>
             <h2 id="chartTitle">Price History Graph</h2>
-            <p id="chartSubtitle" class="muted">Select a tracked product to view history and threshold line.</p>
+            <p id="chartSubtitle" class="muted">Select a tracked product to view history, sizes, and alert rules.</p>
           </div>
           <a id="chartExternalLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost hidden">Open Flipkart ↗</a>
         </div>
         <div id="chartStats" class="chart-stats hidden"></div>
         <div id="chartContainer" class="chart-container">
           <div class="empty-box">Select a product from the watchlist to visualize price movements.</div>
+        </div>
+        <div id="sizeSection" class="size-section hidden">
+          <div class="size-section-header">
+            <h3>Size Availability &amp; Smart Alerts</h3>
+            <span class="muted" style="margin:0;font-size:0.75rem;">Click a size to watch/unwatch</span>
+          </div>
+          <div id="sizeChipsContainer" class="size-chips"></div>
+          <div class="inline-row" style="margin-top:8px;">
+            <input id="customSizeInput" type="text" placeholder="Add size (e.g. M, XL, UK 9)" />
+            <select id="customSizeStockSelect" class="compact-select">
+              <option value="false">Unavailable</option>
+              <option value="true">In Stock</option>
+            </select>
+            <button id="addSizeBtn" class="btn btn-outline btn-sm">Add</button>
+          </div>
+          <div class="size-rules">
+            <label class="checkbox-label">
+              <input id="detailRestockToggle" type="checkbox" />
+              <span>Ping me when watched unavailable size(s) come back in stock</span>
+            </label>
+            <label class="checkbox-label">
+              <input id="detailSizeScopedPriceToggle" type="checkbox" />
+              <span>Only alert price drops when my selected size(s) are in stock</span>
+            </label>
+          </div>
         </div>
         <div id="chartActions" class="chart-actions hidden">
           <div class="threshold-editor">
@@ -143,6 +182,7 @@
             <button id="detailCheckBtn" class="btn btn-outline btn-sm">Check Price Now</button>
             <button id="detailManualAlertBtn" class="btn btn-emerald btn-sm">Trigger Manual Alert</button>
             <button id="detailSimulateDropBtn" class="btn btn-amber btn-sm">Test Price Drop</button>
+            <button id="detailSimulateRestockBtn" class="btn btn-cobalt btn-sm">Test Size Restock</button>
           </div>
         </div>
       </aside>

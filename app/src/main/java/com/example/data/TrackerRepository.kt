@@ -11,6 +11,8 @@ import com.example.data.model.TrackedProduct
 import com.example.data.remote.AddProductRequest
 import com.example.data.remote.ManualAlertRequest
 import com.example.data.remote.SimulateDropRequest
+import com.example.data.remote.SimulateRestockRequest
+import com.example.data.remote.SizeStockRequest
 import com.example.data.remote.SseAlertPayload
 import com.example.data.remote.SseClient
 import com.example.data.remote.SseDeletePayload
@@ -103,15 +105,10 @@ class TrackerRepository(
                 notifyIfUnseen(alert)
             }
         } else {
-            // Seed already-existing alert IDs on initial cold sync so old alerts don't spam
             alerts.forEach { prefs.markAlertNotified(it.id) }
         }
 
         productsRes.status
-    }
-
-    suspend fun fetchServerStatus(): Result<ServerStatus> = runCatching {
-        api().getStatus()
     }
 
     suspend fun updateServerSchedule(intervalSeconds: Int?, autoScrapeEnabled: Boolean?): Result<ServerStatus?> = runCatching {
@@ -129,7 +126,10 @@ class TrackerRepository(
         targetPrice: Int,
         title: String?,
         initialPrice: Int?,
-        alertOnAnyDrop: Boolean
+        selectedSizes: List<String>,
+        alertOnAnyDrop: Boolean,
+        alertOnSizeBackInStock: Boolean,
+        alertPriceDropOnlyForSelectedSizes: Boolean
     ): Result<Pair<TrackedProduct, Boolean>> = runCatching {
         val res = api().addProduct(
             AddProductRequest(
@@ -137,7 +137,10 @@ class TrackerRepository(
                 targetPrice = targetPrice,
                 title = title?.trim()?.takeIf { it.isNotEmpty() },
                 initialPrice = initialPrice,
-                alertOnAnyDrop = alertOnAnyDrop
+                selectedSizes = selectedSizes,
+                alertOnAnyDrop = alertOnAnyDrop,
+                alertOnSizeBackInStock = alertOnSizeBackInStock,
+                alertPriceDropOnlyForSelectedSizes = alertPriceDropOnlyForSelectedSizes
             )
         )
         val product = res.product?.toDomain() ?: error("Server did not return created product")
@@ -154,7 +157,10 @@ class TrackerRepository(
         targetPrice: Int? = null,
         title: String? = null,
         currentPrice: Int? = null,
+        selectedSizes: List<String>? = null,
         alertOnAnyDrop: Boolean? = null,
+        alertOnSizeBackInStock: Boolean? = null,
+        alertPriceDropOnlyForSelectedSizes: Boolean? = null,
         isTrackingActive: Boolean? = null
     ): Result<TrackedProduct> = runCatching {
         val res = api().updateProduct(
@@ -163,13 +169,48 @@ class TrackerRepository(
                 title = title,
                 targetPrice = targetPrice,
                 currentPrice = currentPrice,
+                selectedSizes = selectedSizes,
                 alertOnAnyDrop = alertOnAnyDrop,
+                alertOnSizeBackInStock = alertOnSizeBackInStock,
+                alertPriceDropOnlyForSelectedSizes = alertPriceDropOnlyForSelectedSizes,
                 isTrackingActive = isTrackingActive
             )
         )
         val product = res.product?.toDomain() ?: error("Server did not return updated product")
         dao.upsertProduct(product.toEntity())
         product
+    }
+
+    suspend fun setSizeStock(
+        id: String,
+        label: String,
+        inStock: Boolean,
+        price: Int? = null
+    ): Result<Pair<TrackedProduct, AlertEvent?>> = runCatching {
+        val res = api().setSizeStock(id, SizeStockRequest(label = label, inStock = inStock, price = price))
+        val product = res.product?.toDomain() ?: error("Server did not return updated product")
+        dao.upsertProduct(product.toEntity())
+        val alert = res.alert?.toDomain()
+        if (alert != null) {
+            dao.upsertAlert(alert.toEntity())
+            notifyIfUnseen(alert)
+        }
+        product to alert
+    }
+
+    suspend fun simulateSizeRestock(
+        id: String,
+        sizeLabel: String? = null
+    ): Result<Pair<TrackedProduct, AlertEvent?>> = runCatching {
+        val res = api().simulateSizeRestock(id, SimulateRestockRequest(sizeLabel = sizeLabel))
+        val product = res.product?.toDomain() ?: error("Server did not return updated product")
+        dao.upsertProduct(product.toEntity())
+        val alert = res.alert?.toDomain()
+        if (alert != null) {
+            dao.upsertAlert(alert.toEntity())
+            notifyIfUnseen(alert)
+        }
+        product to alert
     }
 
     suspend fun deleteProduct(id: String): Result<Unit> = runCatching {
@@ -243,7 +284,7 @@ class TrackerRepository(
                 payload?.id?.let { dao.deleteProductById(it) }
                 null to null
             }
-            "price_drop", "manual_alert" -> {
+            "price_drop", "manual_alert", "size_back_in_stock" -> {
                 val payload = runCatching { alertPayloadAdapter.fromJson(data) }.getOrNull()
                 payload?.product?.toDomain()?.let { dao.upsertProduct(it.toEntity()) }
                 val alert = payload?.alert?.toDomain()

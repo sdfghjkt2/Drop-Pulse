@@ -9,6 +9,15 @@ data class PricePoint(
     val source: String = "live_scrape"
 )
 
+@JsonClass(generateAdapter = true)
+data class SizeOption(
+    val label: String,
+    val inStock: Boolean = true,
+    val price: Int? = null,
+    val url: String? = null,
+    val lastChangedAt: Long = 0L
+)
+
 data class TrackedProduct(
     val id: String,
     val url: String,
@@ -21,6 +30,10 @@ data class TrackedProduct(
     val lowestPrice: Int,
     val highestPrice: Int,
     val alertOnAnyDrop: Boolean = true,
+    val alertOnSizeBackInStock: Boolean = true,
+    val alertPriceDropOnlyForSelectedSizes: Boolean = false,
+    val selectedSizes: List<String> = emptyList(),
+    val sizes: List<SizeOption> = emptyList(),
     val isTrackingActive: Boolean = true,
     val lastCheckedAt: Long = 0L,
     val lastStatus: String = "ok",
@@ -46,6 +59,15 @@ data class TrackedProduct(
             val valid = priceHistory.map { it.price }.filter { it > 0 }
             return if (valid.isEmpty()) currentPrice else valid.average().toInt()
         }
+
+    fun isSizeWatched(label: String): Boolean =
+        selectedSizes.any { it.equals(label, ignoreCase = true) }
+
+    val watchedSizeOptions: List<SizeOption>
+        get() = selectedSizes.map { sel ->
+            sizes.firstOrNull { it.label.equals(sel, ignoreCase = true) }
+                ?: SizeOption(label = sel, inStock = false)
+        }
 }
 
 data class AlertEvent(
@@ -53,6 +75,7 @@ data class AlertEvent(
     val productId: String,
     val productTitle: String,
     val productUrl: String = "",
+    val sizeLabel: String? = null,
     val oldPrice: Int,
     val newPrice: Int,
     val targetPrice: Int,

@@ -4,7 +4,14 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { JsonStore } = require('./src/store');
-const { isValidFlipkartUrl, normalizeUrl, scrapeFlipkartProduct, titleFromUrlSlug } = require('./src/scraper');
+const {
+  isValidFlipkartUrl,
+  normalizeUrl,
+  scrapeFlipkartProduct,
+  titleFromUrlSlug,
+  deduplicateSizes,
+  normalizeSizeLabel,
+} = require('./src/scraper');
 const { SseHub } = require('./src/sse');
 const { PriceTrackerScheduler } = require('./src/scheduler');
 
@@ -69,6 +76,39 @@ async function serveStatic(res, filePath) {
   }
 }
 
+function sanitizeSelectedSizes(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of input) {
+    const label = normalizeSizeLabel(String(raw || ''));
+    if (!label) continue;
+    const key = label.toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(label);
+    }
+  }
+  return out;
+}
+
+function ensureSizesIncludeSelected(sizes, selectedSizes, now) {
+  const list = deduplicateSizes(Array.isArray(sizes) ? sizes : []);
+  const existingKeys = new Set(list.map((s) => s.label.toUpperCase()));
+  for (const label of selectedSizes) {
+    if (!existingKeys.has(label.toUpperCase())) {
+      list.push({
+        label,
+        inStock: false,
+        price: null,
+        url: null,
+        lastChangedAt: now,
+      });
+    }
+  }
+  return list;
+}
+
 async function main() {
   const store = new JsonStore();
   await store.init();
@@ -110,7 +150,7 @@ async function main() {
         return sendJson(res, 200, {
           ok: true,
           name: 'DropPulse Server',
-          version: '1.0.0',
+          version: '1.1.0',
           time: Date.now(),
         });
       }
@@ -126,7 +166,7 @@ async function main() {
         return;
       }
 
-      // Update server config (scrape interval, auto-scrape toggle)
+      // Update server config
       if (method === 'PATCH' && pathname === '/api/config') {
         const body = await readBody(req);
         const config = await store.updateConfig(body);
@@ -146,7 +186,7 @@ async function main() {
         });
       }
 
-      // Add a new Flipkart product to track
+      // Add a new Flipkart product to track (with size availability rules)
       if (method === 'POST' && pathname === '/api/products') {
         const body = await readBody(req);
         const rawUrl = (body.url || '').trim();
@@ -185,6 +225,13 @@ async function main() {
           scrape.title ||
           titleFromUrlSlug(cleanUrl);
 
+        const selectedSizes = sanitizeSelectedSizes(body.selectedSizes);
+        const incomingSizes = [
+          ...(Array.isArray(scrape.sizes) ? scrape.sizes : []),
+          ...(Array.isArray(body.sizes) ? body.sizes : []),
+        ];
+        const resolvedSizes = ensureSizesIncludeSelected(incomingSizes, selectedSizes, now);
+
         const product = {
           id: crypto.randomUUID(),
           url: scrape.url || cleanUrl,
@@ -197,6 +244,14 @@ async function main() {
           lowestPrice: resolvedPrice,
           highestPrice: resolvedPrice,
           alertOnAnyDrop: body.alertOnAnyDrop !== undefined ? Boolean(body.alertOnAnyDrop) : true,
+          alertOnSizeBackInStock:
+            body.alertOnSizeBackInStock !== undefined ? Boolean(body.alertOnSizeBackInStock) : true,
+          alertPriceDropOnlyForSelectedSizes:
+            body.alertPriceDropOnlyForSelectedSizes !== undefined
+              ? Boolean(body.alertPriceDropOnlyForSelectedSizes)
+              : false,
+          selectedSizes,
+          sizes: resolvedSizes,
           isTrackingActive: true,
           lastCheckedAt: now,
           lastStatus: scrape.ok ? 'ok' : scrape.status || 'blocked',
@@ -212,19 +267,26 @@ async function main() {
         };
 
         await store.addProduct(product);
+        const sizeNote = selectedSizes.length ? ` • watching sizes [${selectedSizes.join(', ')}]` : '';
         await store.addLog(
           scrape.ok ? 'info' : 'warn',
           scrape.ok
-            ? `Added [${product.title}] at ₹${resolvedPrice.toLocaleString('en-IN')} (target ₹${targetPrice.toLocaleString('en-IN')})`
-            : `Added [${product.title}] with fallback price ₹${resolvedPrice.toLocaleString('en-IN')} (${scrape.error})`,
+            ? `Added [${product.title}] at ₹${resolvedPrice.toLocaleString('en-IN')} (target ₹${targetPrice.toLocaleString('en-IN')}${sizeNote})`
+            : `Added [${product.title}] with fallback price ₹${resolvedPrice.toLocaleString('en-IN')}${sizeNote} (${scrape.error})`,
           product.id
         );
 
         sseHub.broadcast('product_added', { product });
 
-        // If initial live scraped price is already at or below target, notify immediately
         let initialAlert = null;
-        if (scrape.ok && resolvedPrice <= targetPrice) {
+        const sizeRuleAllowsDrop =
+          !product.alertPriceDropOnlyForSelectedSizes ||
+          selectedSizes.length === 0 ||
+          product.sizes.some(
+            (s) => selectedSizes.some((sel) => sel.toUpperCase() === s.label.toUpperCase()) && s.inStock
+          );
+
+        if (scrape.ok && resolvedPrice <= targetPrice && sizeRuleAllowsDrop) {
           const resAlert = await scheduler.triggerManualAlert(
             product.id,
             `Live price ₹${resolvedPrice.toLocaleString('en-IN')} is already at or below your target ₹${targetPrice.toLocaleString('en-IN')}!`
@@ -294,6 +356,20 @@ async function main() {
             if (body.alertOnAnyDrop !== undefined) {
               next.alertOnAnyDrop = Boolean(body.alertOnAnyDrop);
             }
+            if (body.alertOnSizeBackInStock !== undefined) {
+              next.alertOnSizeBackInStock = Boolean(body.alertOnSizeBackInStock);
+            }
+            if (body.alertPriceDropOnlyForSelectedSizes !== undefined) {
+              next.alertPriceDropOnlyForSelectedSizes = Boolean(body.alertPriceDropOnlyForSelectedSizes);
+            }
+            if (body.selectedSizes !== undefined) {
+              next.selectedSizes = sanitizeSelectedSizes(body.selectedSizes);
+            }
+            if (body.sizes !== undefined && Array.isArray(body.sizes)) {
+              next.sizes = deduplicateSizes(body.sizes);
+            }
+            next.sizes = ensureSizesIncludeSelected(next.sizes || [], next.selectedSizes || [], now);
+
             if (body.isTrackingActive !== undefined) {
               next.isTrackingActive = Boolean(body.isTrackingActive);
             }
@@ -316,10 +392,22 @@ async function main() {
             return next;
           });
 
-          await store.addLog('info', `Updated [${updated.title}] (target ₹${updated.targetPrice.toLocaleString('en-IN')})`, productId);
+          await store.addLog(
+            'info',
+            `Updated [${updated.title}] (target ₹${updated.targetPrice.toLocaleString('en-IN')}, sizes: ${(updated.selectedSizes || []).join(', ') || 'any'})`,
+            productId
+          );
           sseHub.broadcast('product_updated', { product: updated });
 
-          if (priceChangedManually && updated.currentPrice <= updated.targetPrice) {
+          const sizeRuleAllowsDrop =
+            !updated.alertPriceDropOnlyForSelectedSizes ||
+            (updated.selectedSizes || []).length === 0 ||
+            (updated.sizes || []).some(
+              (s) =>
+                (updated.selectedSizes || []).some((sel) => sel.toUpperCase() === s.label.toUpperCase()) && s.inStock
+            );
+
+          if (priceChangedManually && updated.currentPrice <= updated.targetPrice && sizeRuleAllowsDrop) {
             await scheduler.triggerManualAlert(
               productId,
               `Updated price ₹${updated.currentPrice.toLocaleString('en-IN')} meets your target ₹${updated.targetPrice.toLocaleString('en-IN')}`
@@ -353,6 +441,26 @@ async function main() {
         if (action === 'simulate-drop' && method === 'POST') {
           const body = await readBody(req);
           const result = await scheduler.simulatePriceDrop(productId, body);
+          return sendJson(res, 200, result);
+        }
+
+        if (action === 'size-stock' && method === 'POST') {
+          const body = await readBody(req);
+          const result = await scheduler.setSizeAvailability(productId, {
+            label: body.label,
+            inStock: body.inStock,
+            price: body.price,
+            forceAlert: false,
+          });
+          if (!result) return sendJson(res, 400, { error: 'Valid size label is required.' });
+          return sendJson(res, 200, result);
+        }
+
+        if (action === 'simulate-restock' && method === 'POST') {
+          const body = await readBody(req);
+          const result = await scheduler.simulateSizeRestock(productId, {
+            sizeLabel: body.sizeLabel,
+          });
           return sendJson(res, 200, result);
         }
       }

@@ -160,6 +160,8 @@ private fun AlertFeedCard(
 ) {
     val extended = LocalDropPulseColors.current
     val (tagText, tagBg, tagFg) = when (alert.triggerType) {
+        "size_back_in_stock" -> Triple("Back in Stock", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        "size_back_in_stock_and_drop" -> Triple("Restock + Deal", extended.successContainer, extended.successOnContainer)
         "threshold_met" -> Triple("Target Met", extended.successContainer, extended.successOnContainer)
         "manual_alert" -> Triple("Manual Alert", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
         "simulated_drop" -> Triple("Test Drop", extended.warningContainer, extended.warningOnContainer)
@@ -188,7 +190,16 @@ private fun AlertFeedCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                StatusTag(text = tagText, containerColor = tagBg, contentColor = tagFg)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusTag(text = tagText, containerColor = tagBg, contentColor = tagFg)
+                    if (!alert.sizeLabel.isNullOrBlank()) {
+                        StatusTag(
+                            text = "Size ${alert.sizeLabel}",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
                 Text(
                     text = formatRelativeTime(alert.createdAt),
                     style = MaterialTheme.typography.bodySmall,

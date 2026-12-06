@@ -440,6 +440,34 @@ private fun TrackedProductCard(
                 }
             }
 
+            // Watched size availability pills
+            val watchedSizes = product.watchedSizeOptions
+            if (watchedSizes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    watchedSizes.forEach { size ->
+                        StatusTag(
+                            text = "Size ${size.label} • ${if (size.inStock) "In Stock" else "Out of Stock"}",
+                            containerColor = if (size.inStock) extended.successContainer else MaterialTheme.colorScheme.errorContainer,
+                            contentColor = if (size.inStock) extended.successOnContainer else MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                    if (product.alertPriceDropOnlyForSelectedSizes) {
+                        StatusTag(
+                            text = "Drops: Selected Size Only",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
+
             // Target proximity bar
             if (product.currentPrice > 0 && product.targetPrice > 0) {
                 Spacer(modifier = Modifier.height(10.dp))

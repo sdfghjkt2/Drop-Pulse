@@ -67,11 +67,14 @@ class DropNotificationHelper(private val context: Context) {
         )
 
         val formattedPrice = formatInr(alert.newPrice)
+        val sizeTag = alert.sizeLabel?.takeIf { it.isNotBlank() }?.let { " (Size $it)" }.orEmpty()
         val titlePrefix = when (alert.triggerType) {
-            "threshold_met" -> "Target Met: $formattedPrice"
-            "manual_alert" -> "Manual Alert: $formattedPrice"
-            "simulated_drop" -> "Test Price Drop: $formattedPrice"
-            else -> "Price Dropped: $formattedPrice"
+            "size_back_in_stock" -> "Back in Stock$sizeTag: $formattedPrice"
+            "size_back_in_stock_and_drop" -> "Back in Stock + Deal$sizeTag: $formattedPrice"
+            "threshold_met" -> "Target Met$sizeTag: $formattedPrice"
+            "manual_alert" -> "Manual Alert$sizeTag: $formattedPrice"
+            "simulated_drop" -> "Test Price Drop$sizeTag: $formattedPrice"
+            else -> "Price Dropped$sizeTag: $formattedPrice"
         }
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)

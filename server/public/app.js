@@ -26,11 +26,19 @@ const els = {
   chartStats: document.getElementById('chartStats'),
   chartContainer: document.getElementById('chartContainer'),
   chartActions: document.getElementById('chartActions'),
+  sizeSection: document.getElementById('sizeSection'),
+  sizeChipsContainer: document.getElementById('sizeChipsContainer'),
+  customSizeInput: document.getElementById('customSizeInput'),
+  customSizeStockSelect: document.getElementById('customSizeStockSelect'),
+  addSizeBtn: document.getElementById('addSizeBtn'),
+  detailRestockToggle: document.getElementById('detailRestockToggle'),
+  detailSizeScopedPriceToggle: document.getElementById('detailSizeScopedPriceToggle'),
   editTargetInput: document.getElementById('editTargetInput'),
   saveTargetBtn: document.getElementById('saveTargetBtn'),
   detailCheckBtn: document.getElementById('detailCheckBtn'),
   detailManualAlertBtn: document.getElementById('detailManualAlertBtn'),
   detailSimulateDropBtn: document.getElementById('detailSimulateDropBtn'),
+  detailSimulateRestockBtn: document.getElementById('detailSimulateRestockBtn'),
   alertsList: document.getElementById('alertsList'),
   logsList: document.getElementById('logsList'),
   markReadBtn: document.getElementById('markReadBtn'),
@@ -61,7 +69,7 @@ function showToast(text) {
   el.className = 'toast';
   el.textContent = text;
   els.toastStack.appendChild(el);
-  setTimeout(() => el.remove(), 4200);
+  setTimeout(() => el.remove(), 4500);
 }
 
 async function api(path, options = {}) {
@@ -122,6 +130,15 @@ function renderProducts() {
             : '<span class="badge badge-cobalt">Tracking</span>'
           : `<span class="badge badge-amber">${escapeHtml(p.lastStatus || 'pending')}</span>`;
 
+      const watchedSizes = p.selectedSizes || [];
+      const sizeBadges = watchedSizes
+        .map((sel) => {
+          const match = (p.sizes || []).find((s) => s.label.toUpperCase() === sel.toUpperCase());
+          const inStock = match ? match.inStock : false;
+          return `<span class="badge ${inStock ? 'badge-emerald' : 'badge-coral'}">Size ${escapeHtml(sel)} • ${inStock ? 'In Stock' : 'Out'}</span>`;
+        })
+        .join('');
+
       const thumb = p.imageUrl
         ? `<img class="product-thumb" src="${escapeHtml(p.imageUrl)}" alt="" />`
         : `<div class="product-thumb"></div>`;
@@ -134,6 +151,7 @@ function renderProducts() {
               <div class="product-title">${escapeHtml(p.title)}</div>
               <div class="product-meta">
                 ${statusBadge}
+                ${sizeBadges}
                 <span class="muted" style="margin:0;font-size:0.74rem;">Checked ${formatTime(p.lastCheckedAt)}</span>
               </div>
             </div>
@@ -148,6 +166,7 @@ function renderProducts() {
             <button class="btn btn-outline btn-sm" data-action="check" data-id="${escapeHtml(p.id)}">Check Now</button>
             <button class="btn btn-emerald btn-sm" data-action="alert" data-id="${escapeHtml(p.id)}">Manual Alert</button>
             <button class="btn btn-amber btn-sm" data-action="drop" data-id="${escapeHtml(p.id)}">Test Drop</button>
+            <button class="btn btn-cobalt btn-sm" data-action="restock" data-id="${escapeHtml(p.id)}">Test Restock</button>
             <button class="btn btn-danger btn-sm" data-action="delete" data-id="${escapeHtml(p.id)}">Remove</button>
           </div>
         </article>
@@ -158,13 +177,40 @@ function renderProducts() {
   renderChart();
 }
 
+function renderSizesPanel(p) {
+  const sizes = p.sizes || [];
+  const selectedUpper = new Set((p.selectedSizes || []).map((s) => s.toUpperCase()));
+
+  els.detailRestockToggle.checked = p.alertOnSizeBackInStock !== false;
+  els.detailSizeScopedPriceToggle.checked = Boolean(p.alertPriceDropOnlyForSelectedSizes);
+
+  if (!sizes.length) {
+    els.sizeChipsContainer.innerHTML = `<div class="muted" style="margin:0;">No sizes scraped from Flipkart yet. Add sizes below (e.g. M, L, UK 8) to monitor restocks and size-specific drops.</div>`;
+    return;
+  }
+
+  els.sizeChipsContainer.innerHTML = sizes
+    .map((s) => {
+      const watched = selectedUpper.has(s.label.toUpperCase());
+      return `
+        <div class="size-chip ${watched ? 'watched' : ''} ${s.inStock ? '' : 'out-of-stock'}" data-size-toggle="${escapeHtml(s.label)}">
+          <span class="stock-dot ${s.inStock ? 'in' : 'out'}" title="${s.inStock ? 'In stock' : 'Unavailable'}"></span>
+          <span class="size-label">${escapeHtml(s.label)}</span>
+          <span style="font-size:0.7rem;opacity:0.8;">${s.inStock ? 'In' : 'Out'}</span>
+        </div>
+      `;
+    })
+    .join('');
+}
+
 function renderChart() {
   const p = state.products.find((item) => item.id === state.selectedId);
   if (!p) {
     els.chartTitle.textContent = 'Price History Graph';
-    els.chartSubtitle.textContent = 'Select a tracked product to view history and threshold line.';
+    els.chartSubtitle.textContent = 'Select a tracked product to view history, sizes, and alert rules.';
     els.chartExternalLink.classList.add('hidden');
     els.chartStats.classList.add('hidden');
+    els.sizeSection.classList.add('hidden');
     els.chartActions.classList.add('hidden');
     els.chartContainer.innerHTML = `<div class="empty-box">No product selected.</div>`;
     return;
@@ -177,8 +223,11 @@ function renderChart() {
   els.chartExternalLink.href = p.url;
   els.chartExternalLink.classList.remove('hidden');
   els.chartStats.classList.remove('hidden');
+  els.sizeSection.classList.remove('hidden');
   els.chartActions.classList.remove('hidden');
   els.editTargetInput.value = p.targetPrice;
+
+  renderSizesPanel(p);
 
   const history = Array.isArray(p.priceHistory) && p.priceHistory.length
     ? p.priceHistory
@@ -249,7 +298,7 @@ function renderChart() {
 
 function renderAlerts() {
   if (!state.alerts.length) {
-    els.alertsList.innerHTML = `<div class="empty-box">No price-drop alerts yet. Trigger a manual alert or wait for a drop!</div>`;
+    els.alertsList.innerHTML = `<div class="empty-box">No price-drop or restock alerts yet. Trigger a manual alert or wait for an event!</div>`;
     return;
   }
   els.alertsList.innerHTML = state.alerts
@@ -258,7 +307,7 @@ function renderAlerts() {
       (a) => `
       <div class="alert-row ${a.acknowledged ? '' : 'unread'}">
         <div class="alert-row-top">
-          <span>${escapeHtml(a.productTitle)}</span>
+          <span>${escapeHtml(a.productTitle)}${a.sizeLabel ? ` <span class="badge badge-cobalt">Size ${escapeHtml(a.sizeLabel)}</span>` : ''}</span>
           <span class="mono" style="color:var(--emerald-dark)">${formatInr(a.newPrice)}</span>
         </div>
         <div class="alert-msg">${escapeHtml(a.message)} • ${formatTime(a.createdAt)}</div>
@@ -344,6 +393,7 @@ function connectSse() {
 
   source.addEventListener('price_drop', handleAlertEvent);
   source.addEventListener('manual_alert', handleAlertEvent);
+  source.addEventListener('size_back_in_stock', handleAlertEvent);
 
   source.onerror = () => {
     els.sseBadge.className = 'status-pill status-connecting';
@@ -357,18 +407,27 @@ els.addProductForm.addEventListener('submit', async (e) => {
   els.addSubmitBtn.disabled = true;
   els.addSubmitBtn.textContent = 'Scraping Flipkart…';
   try {
+    const rawSizes = document.getElementById('watchSizesInput').value.trim();
+    const selectedSizes = rawSizes
+      ? rawSizes.split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
     const payload = {
       url: document.getElementById('productUrl').value.trim(),
       targetPrice: Number(document.getElementById('targetPrice').value),
       initialPrice: document.getElementById('initialPrice').value ? Number(document.getElementById('initialPrice').value) : undefined,
       title: document.getElementById('productTitle').value.trim() || undefined,
+      selectedSizes,
       alertOnAnyDrop: document.getElementById('alertOnAnyDrop').checked,
+      alertOnSizeBackInStock: document.getElementById('alertOnSizeRestock').checked,
+      alertPriceDropOnlyForSelectedSizes: document.getElementById('alertPriceOnlySelectedSizes').checked,
     };
     const res = await api('/api/products', { method: 'POST', body: JSON.stringify(payload) });
     state.selectedId = res.product.id;
     upsertProduct(res.product);
     els.addProductForm.reset();
     document.getElementById('alertOnAnyDrop').checked = true;
+    document.getElementById('alertOnSizeRestock').checked = true;
     showToast(res.scrapeOk ? `Tracking "${res.product.title}"!` : `Added "${res.product.title}" with fallback price.`);
   } catch (err) {
     showToast(`Error: ${err.message}`);
@@ -393,6 +452,8 @@ els.productsList.addEventListener('click', async (e) => {
         await api(`/api/products/${encodeURIComponent(id)}/manual-alert`, { method: 'POST', body: '{}' });
       } else if (action === 'drop') {
         await api(`/api/products/${encodeURIComponent(id)}/simulate-drop`, { method: 'POST', body: '{}' });
+      } else if (action === 'restock') {
+        await api(`/api/products/${encodeURIComponent(id)}/simulate-restock`, { method: 'POST', body: '{}' });
       } else if (action === 'delete') {
         await api(`/api/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
         showToast('Removed product.');
@@ -411,6 +472,74 @@ els.productsList.addEventListener('click', async (e) => {
     renderProducts();
   }
 });
+
+els.sizeChipsContainer.addEventListener('click', async (e) => {
+  const chip = e.target.closest('[data-size-toggle]');
+  if (!chip || !state.selectedId) return;
+  const p = state.products.find((item) => item.id === state.selectedId);
+  if (!p) return;
+
+  const label = chip.dataset.sizeToggle;
+  const currentSelected = p.selectedSizes || [];
+  const exists = currentSelected.some((s) => s.toUpperCase() === label.toUpperCase());
+  const nextSelected = exists
+    ? currentSelected.filter((s) => s.toUpperCase() !== label.toUpperCase())
+    : [...currentSelected, label];
+
+  try {
+    await api(`/api/products/${encodeURIComponent(p.id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ selectedSizes: nextSelected }),
+    });
+    showToast(exists ? `Stopped watching size ${label}` : `Watching size ${label}`);
+  } catch (err) {
+    showToast(`Failed to update size selection: ${err.message}`);
+  }
+});
+
+els.addSizeBtn.addEventListener('click', async () => {
+  if (!state.selectedId) return;
+  const label = els.customSizeInput.value.trim();
+  if (!label) return;
+  const inStock = els.customSizeStockSelect.value === 'true';
+  try {
+    await api(`/api/products/${encodeURIComponent(state.selectedId)}/size-stock`, {
+      method: 'POST',
+      body: JSON.stringify({ label, inStock }),
+    });
+    const p = state.products.find((item) => item.id === state.selectedId);
+    const currentSelected = p?.selectedSizes || [];
+    if (!currentSelected.some((s) => s.toUpperCase() === label.toUpperCase())) {
+      await api(`/api/products/${encodeURIComponent(state.selectedId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ selectedSizes: [...currentSelected, label] }),
+      });
+    }
+    els.customSizeInput.value = '';
+    showToast(`Added size ${label} (${inStock ? 'In Stock' : 'Unavailable'})`);
+  } catch (err) {
+    showToast(`Could not add size: ${err.message}`);
+  }
+});
+
+async function updateSizeRuleToggles() {
+  if (!state.selectedId) return;
+  try {
+    await api(`/api/products/${encodeURIComponent(state.selectedId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        alertOnSizeBackInStock: els.detailRestockToggle.checked,
+        alertPriceDropOnlyForSelectedSizes: els.detailSizeScopedPriceToggle.checked,
+      }),
+    });
+    showToast('Size alert rules saved.');
+  } catch (err) {
+    showToast(`Rule update failed: ${err.message}`);
+  }
+}
+
+els.detailRestockToggle.addEventListener('change', updateSizeRuleToggles);
+els.detailSizeScopedPriceToggle.addEventListener('change', updateSizeRuleToggles);
 
 els.saveTargetBtn.addEventListener('click', async () => {
   if (!state.selectedId) return;
@@ -432,7 +561,7 @@ els.detailCheckBtn.addEventListener('click', async () => {
   els.detailCheckBtn.disabled = true;
   try {
     await api(`/api/products/${encodeURIComponent(state.selectedId)}/check`, { method: 'POST' });
-    showToast('Checked Flipkart price.');
+    showToast('Checked Flipkart price & size stock.');
   } catch (err) {
     showToast(`Scrape error: ${err.message}`);
   } finally {
@@ -455,6 +584,15 @@ els.detailSimulateDropBtn.addEventListener('click', async () => {
     await api(`/api/products/${encodeURIComponent(state.selectedId)}/simulate-drop`, { method: 'POST', body: '{}' });
   } catch (err) {
     showToast(`Test drop failed: ${err.message}`);
+  }
+});
+
+els.detailSimulateRestockBtn.addEventListener('click', async () => {
+  if (!state.selectedId) return;
+  try {
+    await api(`/api/products/${encodeURIComponent(state.selectedId)}/simulate-restock`, { method: 'POST', body: '{}' });
+  } catch (err) {
+    showToast(`Test restock failed: ${err.message}`);
   }
 });
 

@@ -275,12 +275,24 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
         targetPrice: Int,
         title: String?,
         initialPrice: Int?,
+        selectedSizes: List<String>,
         alertOnAnyDrop: Boolean,
+        alertOnSizeBackInStock: Boolean,
+        alertPriceDropOnlyForSelectedSizes: Boolean,
         onSuccess: (String) -> Unit
     ) {
         viewModelScope.launch {
             _isAddingProduct.value = true
-            val res = repository.addProduct(url, targetPrice, title, initialPrice, alertOnAnyDrop)
+            val res = repository.addProduct(
+                url = url,
+                targetPrice = targetPrice,
+                title = title,
+                initialPrice = initialPrice,
+                selectedSizes = selectedSizes,
+                alertOnAnyDrop = alertOnAnyDrop,
+                alertOnSizeBackInStock = alertOnSizeBackInStock,
+                alertPriceDropOnlyForSelectedSizes = alertPriceDropOnlyForSelectedSizes
+            )
             _isAddingProduct.value = false
             res.onSuccess { (product, scrapeOk) ->
                 val note = if (scrapeOk) {
@@ -318,6 +330,88 @@ class TrackerViewModel(application: Application) : AndroidViewModel(application)
                 _messages.tryEmit("Recorded manual price ₹$newPrice")
             }.onFailure { err ->
                 _messages.tryEmit("Price update failed: ${err.message}")
+            }
+        }
+    }
+
+    fun toggleWatchedSize(product: TrackedProduct, sizeLabel: String) {
+        val current = product.selectedSizes
+        val exists = current.any { it.equals(sizeLabel, ignoreCase = true) }
+        val updatedSelection = if (exists) {
+            current.filterNot { it.equals(sizeLabel, ignoreCase = true) }
+        } else {
+            current + sizeLabel
+        }
+        viewModelScope.launch {
+            setProductBusy(product.id, true)
+            val res = repository.updateProduct(id = product.id, selectedSizes = updatedSelection)
+            setProductBusy(product.id, false)
+            res.onSuccess {
+                _messages.tryEmit(
+                    if (exists) "Stopped watching size $sizeLabel" else "Watching size $sizeLabel"
+                )
+            }.onFailure { err ->
+                _messages.tryEmit("Failed to update sizes: ${err.message}")
+            }
+        }
+    }
+
+    fun addCustomSize(product: TrackedProduct, label: String, inStock: Boolean) {
+        val clean = label.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            setProductBusy(product.id, true)
+            val stockRes = repository.setSizeStock(product.id, clean, inStock)
+            stockRes.onSuccess { (updatedProd, _) ->
+                val alreadyWatched = updatedProd.selectedSizes.any { it.equals(clean, ignoreCase = true) }
+                if (!alreadyWatched) {
+                    repository.updateProduct(
+                        id = product.id,
+                        selectedSizes = updatedProd.selectedSizes + clean
+                    )
+                }
+                _messages.tryEmit("Watching size $clean (${if (inStock) "In Stock" else "Unavailable"})")
+            }.onFailure { err ->
+                _messages.tryEmit("Could not add size: ${err.message}")
+            }
+            setProductBusy(product.id, false)
+        }
+    }
+
+    fun toggleAlertOnSizeBackInStock(productId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateProduct(id = productId, alertOnSizeBackInStock = enabled)
+                .onSuccess {
+                    _messages.tryEmit(
+                        if (enabled) "Size restock alerts enabled" else "Size restock alerts paused"
+                    )
+                }
+                .onFailure { err -> _messages.tryEmit("Failed to update rule: ${err.message}") }
+        }
+    }
+
+    fun togglePriceDropOnlyForSelectedSizes(productId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateProduct(id = productId, alertPriceDropOnlyForSelectedSizes = enabled)
+                .onSuccess {
+                    _messages.tryEmit(
+                        if (enabled) "Price drops scoped to in-stock selected sizes" else "Price drops active for all sizes"
+                    )
+                }
+                .onFailure { err -> _messages.tryEmit("Failed to update rule: ${err.message}") }
+        }
+    }
+
+    fun simulateSizeRestock(productId: String, sizeLabel: String? = null) {
+        viewModelScope.launch {
+            setProductBusy(productId, true)
+            val res = repository.simulateSizeRestock(productId, sizeLabel)
+            setProductBusy(productId, false)
+            res.onSuccess { (_, alert) ->
+                val msg = alert?.message ?: "Restock alert sent!"
+                _messages.tryEmit(msg)
+            }.onFailure { err ->
+                _messages.tryEmit("Restock simulation failed: ${err.message}")
             }
         }
     }

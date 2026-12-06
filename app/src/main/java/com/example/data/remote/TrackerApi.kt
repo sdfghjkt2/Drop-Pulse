@@ -3,6 +3,7 @@ package com.example.data.remote
 import com.example.data.model.AlertEvent
 import com.example.data.model.PricePoint
 import com.example.data.model.ServerStatus
+import com.example.data.model.SizeOption
 import com.example.data.model.TrackedProduct
 import com.squareup.moshi.JsonClass
 import retrofit2.http.Body
@@ -33,6 +34,10 @@ data class ProductDto(
     val lowestPrice: Int = 0,
     val highestPrice: Int = 0,
     val alertOnAnyDrop: Boolean = true,
+    val alertOnSizeBackInStock: Boolean = true,
+    val alertPriceDropOnlyForSelectedSizes: Boolean = false,
+    val selectedSizes: List<String>? = emptyList(),
+    val sizes: List<SizeOption>? = emptyList(),
     val isTrackingActive: Boolean = true,
     val lastCheckedAt: Long = 0L,
     val lastStatus: String = "ok",
@@ -47,6 +52,7 @@ data class AlertDto(
     val productId: String,
     val productTitle: String,
     val productUrl: String? = "",
+    val sizeLabel: String? = null,
     val oldPrice: Int = 0,
     val newPrice: Int = 0,
     val targetPrice: Int = 0,
@@ -81,7 +87,10 @@ data class AddProductRequest(
     val targetPrice: Int,
     val title: String? = null,
     val initialPrice: Int? = null,
-    val alertOnAnyDrop: Boolean = true
+    val selectedSizes: List<String> = emptyList(),
+    val alertOnAnyDrop: Boolean = true,
+    val alertOnSizeBackInStock: Boolean = true,
+    val alertPriceDropOnlyForSelectedSizes: Boolean = false
 )
 
 @JsonClass(generateAdapter = true)
@@ -89,7 +98,10 @@ data class UpdateProductRequest(
     val title: String? = null,
     val targetPrice: Int? = null,
     val currentPrice: Int? = null,
+    val selectedSizes: List<String>? = null,
     val alertOnAnyDrop: Boolean? = null,
+    val alertOnSizeBackInStock: Boolean? = null,
+    val alertPriceDropOnlyForSelectedSizes: Boolean? = null,
     val isTrackingActive: Boolean? = null
 )
 
@@ -102,6 +114,18 @@ data class ManualAlertRequest(
 data class SimulateDropRequest(
     val dropAmount: Int? = null,
     val newPrice: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SizeStockRequest(
+    val label: String,
+    val inStock: Boolean,
+    val price: Int? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class SimulateRestockRequest(
+    val sizeLabel: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -176,6 +200,18 @@ interface TrackerApi {
         @Body request: SimulateDropRequest = SimulateDropRequest()
     ): ProductActionResponse
 
+    @POST("api/products/{id}/size-stock")
+    suspend fun setSizeStock(
+        @Path("id") id: String,
+        @Body request: SizeStockRequest
+    ): ProductActionResponse
+
+    @POST("api/products/{id}/simulate-restock")
+    suspend fun simulateSizeRestock(
+        @Path("id") id: String,
+        @Body request: SimulateRestockRequest = SimulateRestockRequest()
+    ): ProductActionResponse
+
     @POST("api/scrape-all")
     suspend fun scrapeAll(): ProductsListResponse
 
@@ -201,6 +237,10 @@ fun ProductDto.toDomain(): TrackedProduct = TrackedProduct(
     lowestPrice = lowestPrice,
     highestPrice = highestPrice,
     alertOnAnyDrop = alertOnAnyDrop,
+    alertOnSizeBackInStock = alertOnSizeBackInStock,
+    alertPriceDropOnlyForSelectedSizes = alertPriceDropOnlyForSelectedSizes,
+    selectedSizes = selectedSizes.orEmpty(),
+    sizes = sizes.orEmpty(),
     isTrackingActive = isTrackingActive,
     lastCheckedAt = lastCheckedAt,
     lastStatus = lastStatus,
@@ -214,6 +254,7 @@ fun AlertDto.toDomain(): AlertEvent = AlertEvent(
     productId = productId,
     productTitle = productTitle,
     productUrl = productUrl.orEmpty(),
+    sizeLabel = sizeLabel,
     oldPrice = oldPrice,
     newPrice = newPrice,
     targetPrice = targetPrice,

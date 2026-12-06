@@ -63,6 +63,7 @@ import com.example.data.model.TrackedProduct
 import com.example.ui.components.PriceHistoryChart
 import com.example.ui.components.PriceMetricTile
 import com.example.ui.components.ProductThumbnail
+import com.example.ui.components.SizeAvailabilityCard
 import com.example.ui.components.StatusTag
 import com.example.ui.components.formatInr
 import com.example.ui.components.formatRelativeTime
@@ -79,6 +80,11 @@ fun ProductDetailScreen(
     onUpdateCurrentPrice: (Int) -> Unit,
     onToggleAnyDrop: (Boolean) -> Unit,
     onToggleTracking: (Boolean) -> Unit,
+    onToggleWatchedSize: (String) -> Unit,
+    onAddCustomSize: (label: String, inStock: Boolean) -> Unit,
+    onToggleAlertOnBackInStock: (Boolean) -> Unit,
+    onTogglePriceDropOnlyForSelectedSizes: (Boolean) -> Unit,
+    onSimulateRestock: (String?) -> Unit,
     onCheckNow: () -> Unit,
     onTriggerManualAlert: (String?) -> Unit,
     onSimulateDrop: (Int?) -> Unit,
@@ -320,6 +326,19 @@ fun ProductDetailScreen(
                         history = product.priceHistory,
                         targetPrice = product.targetPrice,
                         currentPrice = product.currentPrice
+                    )
+                }
+
+                // Sophisticated Size Availability & Restock Alert Rules
+                item {
+                    SizeAvailabilityCard(
+                        product = product,
+                        isBusy = isBusy,
+                        onToggleWatchedSize = onToggleWatchedSize,
+                        onAddCustomSize = onAddCustomSize,
+                        onToggleAlertOnBackInStock = onToggleAlertOnBackInStock,
+                        onTogglePriceDropOnlyForSelectedSizes = onTogglePriceDropOnlyForSelectedSizes,
+                        onSimulateRestock = onSimulateRestock
                     )
                 }
 

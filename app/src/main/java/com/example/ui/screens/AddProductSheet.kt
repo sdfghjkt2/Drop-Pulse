@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +16,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Checkroom
+import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -37,19 +43,34 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalMaterial3Api::class)
+private val QUICK_SIZE_PRESETS = listOf("XS", "S", "M", "L", "XL", "XXL")
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddProductSheet(
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (url: String, targetPrice: Int, title: String?, initialPrice: Int?, alertOnAnyDrop: Boolean) -> Unit
+    onSubmit: (
+        url: String,
+        targetPrice: Int,
+        title: String?,
+        initialPrice: Int?,
+        selectedSizes: List<String>,
+        alertOnAnyDrop: Boolean,
+        alertOnSizeBackInStock: Boolean,
+        alertPriceDropOnlyForSelectedSizes: Boolean
+    ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var url by remember { mutableStateOf("") }
     var targetPriceText by remember { mutableStateOf("") }
     var fallbackPriceText by remember { mutableStateOf("") }
     var customTitle by remember { mutableStateOf("") }
+    var chosenPresetSizes by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var extraSizesText by remember { mutableStateOf("") }
     var alertOnAnyDrop by remember { mutableStateOf(true) }
+    var alertOnSizeBackInStock by remember { mutableStateOf(true) }
+    var alertPriceDropOnlyForSelectedSizes by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
@@ -72,7 +93,7 @@ fun AddProductSheet(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Your Node.js server scrapes the live Flipkart listing immediately and watches it on every scheduled cycle.",
+                text = "Scrapes price and listed size availability immediately, then monitors every cycle.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -137,10 +158,93 @@ fun AddProductSheet(
                     .testTag("add_title_input")
             )
 
+            // Watch sizes section
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Checkroom,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Watch Sizes (optional)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    QUICK_SIZE_PRESETS.forEach { size ->
+                        val selected = chosenPresetSizes.contains(size)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                chosenPresetSizes = if (selected) {
+                                    chosenPresetSizes - size
+                                } else {
+                                    chosenPresetSizes + size
+                                }
+                            },
+                            label = { Text(size) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            ),
+                            modifier = Modifier.testTag("add_size_preset_${size.lowercase()}")
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = extraSizesText,
+                    onValueChange = { extraSizesText = it },
+                    label = { Text("Other sizes (comma-separated, e.g. UK 8, 32)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("add_extra_sizes_input")
+                )
+            }
+
+            // Alert rules switches
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Inventory2,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Ping when watched size is back in stock",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = "Instant restock alert if your selected size is currently unavailable",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Switch(
+                    checked = alertOnSizeBackInStock,
+                    onCheckedChange = { alertOnSizeBackInStock = it },
+                    modifier = Modifier.testTag("add_restock_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -156,15 +260,38 @@ fun AddProductSheet(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "Alert on any price drop",
+                            text = "Price drops only for my selected size(s)",
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            text = "Push notify even before reaching your target threshold",
+                            text = "Only notify price drops when your chosen size is available",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+                Switch(
+                    checked = alertPriceDropOnlyForSelectedSizes,
+                    onCheckedChange = { alertPriceDropOnlyForSelectedSizes = it },
+                    modifier = Modifier.testTag("add_size_scoped_price_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Alert on any price drop",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Notify even before reaching your target threshold",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Switch(
                     checked = alertOnAnyDrop,
@@ -191,12 +318,21 @@ fun AddProductSheet(
                         !isFlipkart -> validationError = "Enter a valid Flipkart product URL (flipkart.com or fkrt.it)."
                         target == null || target <= 0 -> validationError = "Enter a valid positive target price in ₹."
                         else -> {
+                            val extraList = extraSizesText
+                                .split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                            val allSelectedSizes = (chosenPresetSizes.toList() + extraList).distinctBy { it.uppercase() }
+
                             onSubmit(
                                 trimmedUrl,
                                 target,
                                 customTitle.trim().takeIf { it.isNotEmpty() },
                                 fallbackPriceText.toIntOrNull()?.takeIf { it > 0 },
-                                alertOnAnyDrop
+                                allSelectedSizes,
+                                alertOnAnyDrop,
+                                alertOnSizeBackInStock,
+                                alertPriceDropOnlyForSelectedSizes
                             )
                         }
                     }

@@ -23,7 +23,6 @@ function isValidFlipkartUrl(rawUrl) {
 
 function normalizeUrl(rawUrl) {
   const parsed = new URL(rawUrl.trim());
-  // Keep product ID query parameter if present, drop noisy tracking params
   const pid = parsed.searchParams.get('pid');
   const lid = parsed.searchParams.get('lid');
   parsed.hash = '';
@@ -61,8 +60,109 @@ function parsePriceNumber(value) {
   return Math.round(num);
 }
 
+function normalizeSizeLabel(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  return decodeHtmlEntities(raw).trim().slice(0, 24);
+}
+
+function isPlausibleSizeLabel(label) {
+  if (!label || label.length > 18) return false;
+  // Standard apparel sizes, numeric waist/shoe sizes, UK/EU/US sizes, RAM/Storage variants
+  return /^(?:XXS|XS|S|M|L|XL|XXL|2XL|3XL|4XL|5XL|FREE\s*SIZE|\d{1,2}(?:\.\d)?|(?:UK|US|EU|IND)\s*\d{1,2}(?:\.\d)?|\d+\s*(?:GB|TB|ML|L|G|KG))$/i.test(
+    label.trim()
+  );
+}
+
+function deduplicateSizes(list) {
+  const map = new Map();
+  const now = Date.now();
+  for (const item of list) {
+    const label = normalizeSizeLabel(item.label);
+    if (!label) continue;
+    const key = label.toUpperCase();
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, {
+        label,
+        inStock: Boolean(item.inStock),
+        price: parsePriceNumber(item.price) || null,
+        url: item.url ? String(item.url) : null,
+        lastChangedAt: item.lastChangedAt || now,
+      });
+    } else if (item.inStock && !existing.inStock) {
+      existing.inStock = true;
+    }
+  }
+  return Array.from(map.values());
+}
+
+function extractSizesFromInitialState(html) {
+  const sizes = [];
+
+  // Pattern 1: Flipkart swatch attributeValues JSON objects with value + outOfStock / disabled / availability
+  const swatchSectionRegex =
+    /"(?:attributeOptions|attributeValues|swatchOptions|sizeOptions)"\s*:\s*\[([\s\S]{1,12000}?)\]/gi;
+  let sectionMatch;
+  while ((sectionMatch = swatchSectionRegex.exec(html)) !== null) {
+    const block = sectionMatch[1];
+    const entryRegex = /\{[^{}]*"value"\s*:\s*"([^"]{1,24})"[^{}]*\}/g;
+    let entryMatch;
+    while ((entryMatch = entryRegex.exec(block)) !== null) {
+      const objStr = entryMatch[0];
+      const label = normalizeSizeLabel(entryMatch[1]);
+      if (!isPlausibleSizeLabel(label)) continue;
+
+      const outOfStockFlag =
+        /"(?:outOfStock|isOutOfStock|disabled|faded|notAvailable)"\s*:\s*true/i.test(objStr) ||
+        /"(?:availability|status|stockStatus)"\s*:\s*"(?:OUT_OF_STOCK|UNAVAILABLE|NOT_AVAILABLE|SOLD_OUT)"/i.test(
+          objStr
+        );
+      const priceMatch = objStr.match(/"(?:price|finalPrice|sellingPrice)"\s*:\s*"?(\d+(?:\.\d+)?)"?/i);
+      sizes.push({
+        label,
+        inStock: !outOfStockFlag,
+        price: priceMatch ? parsePriceNumber(priceMatch[1]) : null,
+      });
+    }
+  }
+
+  // Pattern 2: Individual size swatch anchors inside Flipkart size list containers (id="swatch-*-size")
+  const swatchAnchorRegex =
+    /<li[^>]*id=["']swatch-\d+-size["'][^>]*>([\s\S]*?)<\/li>/gi;
+  let liMatch;
+  while ((liMatch = swatchAnchorRegex.exec(html)) !== null) {
+    const snippet = liMatch[0];
+    const textMatch = snippet.match(/<a[^>]*>([\s\S]*?)<\/a>/i);
+    const rawLabel = textMatch ? textMatch[1].replace(/<[^>]+>/g, '') : '';
+    const label = normalizeSizeLabel(rawLabel);
+    if (!label || label.length > 20) continue;
+
+    // Flipkart applies faded/strikethrough/out-of-stock classes on unavailable size anchors
+    const isUnavailable =
+      /(?:out[-_]?of[-_]?stock|unavailable|disabled|faded|strikethrough|_1fGeJ5\s+PP89DC|CDDksN\s+a-disabled|hSEbzK|J\+93\+8)/i.test(
+        snippet
+      ) || /aria-disabled=["']true["']/i.test(snippet);
+
+    const hrefMatch = snippet.match(/href=["']([^"']+)["']/i);
+    const variantUrl =
+      hrefMatch && hrefMatch[1].startsWith('/')
+        ? `https://www.flipkart.com${hrefMatch[1]}`
+        : hrefMatch
+        ? hrefMatch[1]
+        : null;
+
+    sizes.push({
+      label,
+      inStock: !isUnavailable,
+      url: variantUrl,
+    });
+  }
+
+  return deduplicateSizes(sizes);
+}
+
 function extractFromJsonLd(html) {
-  const result = { title: null, price: null, mrp: null, imageUrl: null, inStock: true };
+  const result = { title: null, price: null, mrp: null, imageUrl: null, inStock: true, sizes: [] };
   const scriptRegex = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
   let match;
   while ((match = scriptRegex.exec(html)) !== null) {
@@ -73,7 +173,7 @@ function extractFromJsonLd(html) {
       for (const item of items) {
         if (!item || typeof item !== 'object') continue;
         const type = Array.isArray(item['@type']) ? item['@type'] : [item['@type']];
-        if (!type.includes('Product')) continue;
+        if (!type.includes('Product') && !type.includes('ProductGroup')) continue;
 
         if (item.name && !result.title) {
           result.title = decodeHtmlEntities(String(item.name));
@@ -82,6 +182,25 @@ function extractFromJsonLd(html) {
           const img = Array.isArray(item.image) ? item.image[0] : item.image;
           if (typeof img === 'string') result.imageUrl = img;
           else if (img && typeof img.url === 'string') result.imageUrl = img.url;
+        }
+        if (Array.isArray(item.hasVariant)) {
+          for (const v of item.hasVariant) {
+            if (!v || typeof v !== 'object') continue;
+            const sizeLabel = normalizeSizeLabel(String(v.size || ''));
+            if (!sizeLabel) continue;
+            const vOffer = Array.isArray(v.offers) ? v.offers[0] : v.offers;
+            const vInStock =
+              !vOffer ||
+              typeof vOffer.availability !== 'string' ||
+              !vOffer.availability.toLowerCase().includes('outofstock');
+            const vPrice = vOffer ? parsePriceNumber(vOffer.price) : null;
+            result.sizes.push({
+              label: sizeLabel,
+              inStock: vInStock,
+              price: vPrice,
+              url: v.url || null,
+            });
+          }
         }
         const offers = Array.isArray(item.offers) ? item.offers[0] : item.offers;
         if (offers && typeof offers === 'object') {
@@ -98,12 +217,12 @@ function extractFromJsonLd(html) {
       // ignore malformed JSON-LD blocks
     }
   }
+  result.sizes = deduplicateSizes(result.sizes);
   return result;
 }
 
 function extractFromInitialState(html) {
   const result = { title: null, price: null, mrp: null, imageUrl: null };
-  // Flipkart embeds product pricing JSON keys inside window.__INITIAL_STATE__ or script blobs
   const finalPriceMatch =
     html.match(/"finalPrice"\s*:\s*\{[^}]*"(?:decimalValue|value)"\s*:\s*"?(\d+(?:\.\d+)?)"?/i) ||
     html.match(/"sellingPrice"\s*:\s*\{[^}]*"(?:decimalValue|value)"\s*:\s*"?(\d+(?:\.\d+)?)"?/i);
@@ -127,7 +246,6 @@ function extractFromInitialState(html) {
 function extractFromHtmlFallbacks(html) {
   const result = { title: null, price: null, mrp: null, imageUrl: null };
 
-  // Meta tags
   const ogTitle =
     html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
     html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
@@ -159,7 +277,6 @@ function extractFromHtmlFallbacks(html) {
     result.imageUrl = ogImage[1];
   }
 
-  // Known Flipkart price container class patterns (2024-2026 layouts)
   const pricePatterns = [
     /<div[^>]*class=["'][^"']*(?:Nx9bqj|CxhGGd|_30jeq3|_16Jk6d)[^"']*["'][^>]*>\s*(?:₹|&#8377;|Rs\.?)\s*([0-9,]+)/i,
     /<span[^>]*class=["'][^"']*(?:Nx9bqj|_30jeq3)[^"']*["'][^>]*>\s*(?:₹|&#8377;|Rs\.?)\s*([0-9,]+)/i,
@@ -237,7 +354,8 @@ async function scrapeFlipkartProduct(rawUrl, timeoutMs = 15000) {
         ok: false,
         status: 'blocked',
         httpStatus: response.status,
-        error: `Flipkart rate-limited or blocked automated request (HTTP ${response.status}). You can retry later, update the price manually, or use Test Drop to verify alerts.`,
+        sizes: [],
+        error: `Flipkart rate-limited or blocked automated request (HTTP ${response.status}). You can retry later, edit sizes/price manually, or use Test Drop / Test Restock to verify alerts.`,
       };
     }
 
@@ -246,6 +364,7 @@ async function scrapeFlipkartProduct(rawUrl, timeoutMs = 15000) {
         ok: false,
         status: 'error',
         httpStatus: response.status,
+        sizes: [],
         error: `Flipkart returned HTTP ${response.status}.`,
       };
     }
@@ -261,13 +380,15 @@ async function scrapeFlipkartProduct(rawUrl, timeoutMs = 15000) {
         ok: false,
         status: 'blocked',
         httpStatus: response.status,
-        error: 'Flipkart returned an anti-bot verification page. Retry shortly or edit/test price manually.',
+        sizes: [],
+        error: 'Flipkart returned an anti-bot verification page. Retry shortly or edit/test prices & sizes manually.',
       };
     }
 
     const ld = extractFromJsonLd(html);
     const state = extractFromInitialState(html);
     const fallback = extractFromHtmlFallbacks(html);
+    const scrapedSizes = deduplicateSizes([...ld.sizes, ...extractSizesFromInitialState(html)]);
 
     const price = ld.price ?? state.price ?? fallback.price;
     const mrp = ld.mrp ?? state.mrp ?? fallback.mrp ?? price;
@@ -281,6 +402,7 @@ async function scrapeFlipkartProduct(rawUrl, timeoutMs = 15000) {
         httpStatus: response.status,
         title,
         imageUrl,
+        sizes: scrapedSizes,
         error: 'Page fetched, but Flipkart price markup could not be parsed (layout or anti-bot wall).',
       };
     }
@@ -294,12 +416,14 @@ async function scrapeFlipkartProduct(rawUrl, timeoutMs = 15000) {
       mrp: mrp && mrp >= price ? mrp : price,
       imageUrl,
       inStock: ld.inStock,
+      sizes: scrapedSizes,
     };
   } catch (err) {
     const isTimeout = err.name === 'AbortError';
     return {
       ok: false,
       status: 'error',
+      sizes: [],
       error: isTimeout
         ? `Request timed out after ${Math.round(timeoutMs / 1000)}s while contacting Flipkart.`
         : `Network error fetching Flipkart: ${err.message}`,
@@ -314,4 +438,6 @@ module.exports = {
   normalizeUrl,
   scrapeFlipkartProduct,
   titleFromUrlSlug,
+  deduplicateSizes,
+  normalizeSizeLabel,
 };
