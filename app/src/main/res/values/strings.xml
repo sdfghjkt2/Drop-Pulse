@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">DropPulse</string>
+    <string name="nav_watchlist">Watchlist</string>
+    <string name="nav_alerts">Alerts</string>
+    <string name="nav_server">Server</string>
+    <string name="action_track_item">Track Item</string>
+    <string name="action_check_now">Check Price Now</string>
+    <string name="action_manual_alert">Trigger Alert</string>
+    <string name="action_simulate_drop">Test Drop</string>
+    <string name="action_refresh_all">Refresh All</string>
+    <string name="action_open_flipkart">Open on Flipkart</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Remove</string>
+    <string name="action_connect">Test &amp; Save</string>
+    <string name="status_live">Live Stream</string>
+    <string name="status_polling">Polling</string>
+    <string name="status_offline">Offline • Cached</string>
+    <string name="notification_channel_name">Price Drop Alerts</string>
+    <string name="notification_channel_desc">Immediate notifications when tracked Flipkart items drop in price or manual alerts are triggered.</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_add_product">Add Flipkart product to track</string>
+    <string name="cd_refresh">Refresh tracked prices</string>
+    <string name="cd_product_image">Product thumbnail</string>
+    <string name="cd_empty_watchlist">No tracked products illustration</string>
+</resources>

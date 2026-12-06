@@ -1,0 +1,6 @@
+{
+  "name": "DropPulse",
+  "description": "Track Flipkart product prices with live history graphs, custom thresholds, manual alert triggers, and a self-hosted Node.js scraping server with real-time push notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

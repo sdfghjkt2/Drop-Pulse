@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DropPulse — Flipkart Price Tracker Server Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+            <polyline points="7 7 7.01 7"/>
+            <polyline points="14 10 14 14 10 14"/>
+          </svg>
+        </div>
+        <div>
+          <h1>DropPulse Server</h1>
+          <p class="subtitle">Flipkart Price Scraper &amp; Live Push Hub</p>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <span id="sseBadge" class="status-pill status-connecting">
+          <span class="dot"></span>
+          <span id="sseLabel">Connecting SSE…</span>
+        </span>
+        <div class="scheduler-control">
+          <label for="intervalSelect">Interval</label>
+          <select id="intervalSelect">
+            <option value="15">15s</option>
+            <option value="30">30s</option>
+            <option value="60" selected>60s</option>
+            <option value="180">3m</option>
+            <option value="300">5m</option>
+          </select>
+          <label class="toggle-wrap">
+            <input type="checkbox" id="autoScrapeToggle" checked />
+            <span>Auto</span>
+          </label>
+        </div>
+        <button id="scrapeAllBtn" class="btn btn-primary">Scrape All Now</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="kpi-grid" aria-label="Server Telemetry">
+      <div class="kpi-card">
+        <span class="kpi-label">Tracked Listings</span>
+        <strong id="kpiTracked" class="kpi-value mono">0</strong>
+        <span id="kpiNextCheck" class="kpi-sub">Next check: --</span>
+      </div>
+      <div class="kpi-card kpi-emerald">
+        <span class="kpi-label">Targets Met</span>
+        <strong id="kpiTargetsMet" class="kpi-value mono">0</strong>
+        <span class="kpi-sub">At or below threshold</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Push Alerts Sent</span>
+        <strong id="kpiAlerts" class="kpi-value mono">0</strong>
+        <span id="kpiUnread" class="kpi-sub">0 unread</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">Live SSE Clients</span>
+        <strong id="kpiClients" class="kpi-value mono">0</strong>
+        <span class="kpi-sub">Android + Web streams</span>
+      </div>
+    </section>
+
+    <section class="card add-section">
+      <div class="card-header">
+        <div>
+          <h2>Track a Flipkart Listing</h2>
+          <p class="muted">Paste any Flipkart product URL. The server scrapes immediately and monitors on every interval.</p>
+        </div>
+      </div>
+      <form id="addProductForm" class="add-form">
+        <div class="field field-wide">
+          <label for="productUrl">Flipkart Product URL *</label>
+          <input id="productUrl" type="url" required placeholder="https://www.flipkart.com/..." />
+        </div>
+        <div class="field">
+          <label for="targetPrice">Target Threshold (₹) *</label>
+          <input id="targetPrice" type="number" min="1" required placeholder="24999" />
+        </div>
+        <div class="field">
+          <label for="initialPrice">Fallback Price (₹, optional)</label>
+          <input id="initialPrice" type="number" min="1" placeholder="Auto-scraped" />
+        </div>
+        <div class="field">
+          <label for="productTitle">Custom Title (optional)</label>
+          <input id="productTitle" type="text" placeholder="Auto-scraped from page" />
+        </div>
+        <div class="form-footer">
+          <label class="checkbox-label">
+            <input id="alertOnAnyDrop" type="checkbox" checked />
+            <span>Alert on any price drop (in addition to hitting target threshold)</span>
+          </label>
+          <button type="submit" id="addSubmitBtn" class="btn btn-emerald">+ Add &amp; Scrape Listing</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="workspace-grid">
+      <div class="card products-card">
+        <div class="card-header">
+          <div>
+            <h2>Tracked Products</h2>
+            <p class="muted">Click any item to inspect its price history graph or fire manual alerts.</p>
+          </div>
+        </div>
+        <div id="productsList" class="products-list"></div>
+      </div>
+
+      <aside class="card detail-card" id="chartPanel">
+        <div class="card-header">
+          <div>
+            <h2 id="chartTitle">Price History Graph</h2>
+            <p id="chartSubtitle" class="muted">Select a tracked product to view history and threshold line.</p>
+          </div>
+          <a id="chartExternalLink" href="#" target="_blank" rel="noopener" class="btn btn-ghost hidden">Open Flipkart ↗</a>
+        </div>
+        <div id="chartStats" class="chart-stats hidden"></div>
+        <div id="chartContainer" class="chart-container">
+          <div class="empty-box">Select a product from the watchlist to visualize price movements.</div>
+        </div>
+        <div id="chartActions" class="chart-actions hidden">
+          <div class="threshold-editor">
+            <label for="editTargetInput">Target Price (₹)</label>
+            <div class="inline-row">
+              <input id="editTargetInput" type="number" min="1" />
+              <button id="saveTargetBtn" class="btn btn-primary btn-sm">Update</button>
+            </div>
+          </div>
+          <div class="manual-triggers">
+            <button id="detailCheckBtn" class="btn btn-outline btn-sm">Check Price Now</button>
+            <button id="detailManualAlertBtn" class="btn btn-emerald btn-sm">Trigger Manual Alert</button>
+            <button id="detailSimulateDropBtn" class="btn btn-amber btn-sm">Test Price Drop</button>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Push Alert Feed</h2>
+            <p class="muted">Delivered in real time to connected Android devices via SSE.</p>
+          </div>
+          <div class="btn-group">
+            <button id="markReadBtn" class="btn btn-ghost btn-sm">Mark Read</button>
+            <button id="clearAlertsBtn" class="btn btn-ghost btn-sm">Clear</button>
+          </div>
+        </div>
+        <div id="alertsList" class="feed-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Live Scraper Logs</h2>
+            <p class="muted">Background scheduler &amp; Flipkart extraction activity.</p>
+          </div>
+        </div>
+        <div id="logsList" class="logs-list mono"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

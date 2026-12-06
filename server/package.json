@@ -1,0 +1,14 @@
+{
+  "name": "droppulse-server",
+  "version": "1.0.0",
+  "description": "DropPulse Node.js Flipkart price scraping server, local JSON store, SSE push notification hub, and live web dashboard.",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
