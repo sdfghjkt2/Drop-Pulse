@@ -72,7 +72,11 @@ class ServerPreferences(private val context: Context) {
             var trimmed = raw.trim().removeSuffix("/")
             if (trimmed.isEmpty()) return ServerConfigPrefs.DEFAULT_SERVER_URL
             if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
-                trimmed = "http://$trimmed"
+                val isLocal = trimmed.startsWith("localhost") ||
+                    trimmed.startsWith("127.") ||
+                    trimmed.startsWith("10.") ||
+                    trimmed.startsWith("192.168.")
+                trimmed = if (isLocal) "http://$trimmed" else "https://$trimmed"
             }
             return trimmed
         }

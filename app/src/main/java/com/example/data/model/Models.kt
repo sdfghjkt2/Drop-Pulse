@@ -125,6 +125,6 @@ data class ServerConfigPrefs(
     val sseEnabled: Boolean = true
 ) {
     companion object {
-        const val DEFAULT_SERVER_URL = "http://10.0.2.2:3000"
+        const val DEFAULT_SERVER_URL = "https://flipdip.ai.studio"
     }
 }

@@ -206,11 +206,11 @@ fun WatchlistScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Node.js server unreachable",
+                                    text = "Server temporarily unreachable",
                                     style = MaterialTheme.typography.titleSmall
                                 )
                                 Text(
-                                    text = "Showing cached data. Start `npm start` in `server/` or configure URL (${state.config.serverUrl}).",
+                                    text = "Showing cached data. Check your internet connection or verify server URL (${state.config.serverUrl}).",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

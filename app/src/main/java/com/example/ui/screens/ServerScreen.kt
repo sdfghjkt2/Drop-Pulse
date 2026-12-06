@@ -130,7 +130,7 @@ fun ServerScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Run `cd server && npm start` on your machine, then point the app to the server URL.",
+                            text = "Connected by default to your published FlipDip server (https://flipdip.ai.studio). Switch to a local Node.js instance anytime.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -138,8 +138,8 @@ fun ServerScreen(
                         OutlinedTextField(
                             value = urlInput,
                             onValueChange = { urlInput = it },
-                            label = { Text("DropPulse Node.js Server URL") },
-                            placeholder = { Text("http://10.0.2.2:3000") },
+                            label = { Text("DropPulse Server URL") },
+                            placeholder = { Text("https://flipdip.ai.studio") },
                             leadingIcon = { Icon(Icons.Outlined.Dns, contentDescription = null) },
                             singleLine = true,
                             modifier = Modifier
@@ -154,6 +154,11 @@ fun ServerScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             AssistChip(
+                                onClick = { urlInput = "https://flipdip.ai.studio" },
+                                label = { Text("FlipDip Cloud (flipdip.ai.studio)") },
+                                modifier = Modifier.testTag("preset_cloud_chip")
+                            )
+                            AssistChip(
                                 onClick = { urlInput = "http://10.0.2.2:3000" },
                                 label = { Text("Emulator (10.0.2.2:3000)") },
                                 modifier = Modifier.testTag("preset_emulator_chip")
@@ -162,10 +167,6 @@ fun ServerScreen(
                                 onClick = { urlInput = "http://127.0.0.1:3000" },
                                 label = { Text("Localhost (127.0.0.1:3000)") },
                                 modifier = Modifier.testTag("preset_localhost_chip")
-                            )
-                            AssistChip(
-                                onClick = { urlInput = "http://192.168.1.100:3000" },
-                                label = { Text("LAN Template") }
                             )
                         }
 
